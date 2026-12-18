@@ -64,10 +64,11 @@ class World:
             self._add_airfield_defenses(1)
             self.player = Plane(player_kind, 0, 620, GROUND_Y - 6, is_player=True)
             self.planes.append(self.player)
-            wing = Plane(DOGFIGHT_KINDS[1], 0, 560, GROUND_Y - 6)
+            # ведомый-бот стартует позади игрока (реальный порядок на ВПП)
+            wing = Plane(DOGFIGHT_KINDS[1], 0, 380, GROUND_Y - 6)
             self.planes.append(wing)
             for i in range(2):
-                e = Plane(random.choice(DOGFIGHT_KINDS), 1, WORLD_W - 640 - i * 90, GROUND_Y - 6)
+                e = Plane(random.choice(DOGFIGHT_KINDS), 1, WORLD_W - 640 - i * 220, GROUND_Y - 6)
                 self.planes.append(e)
         else:  # линия фронта
             self._add_airfield_defenses(0)
@@ -78,22 +79,31 @@ class World:
                 self.ground.append(Artillery(dx - 320 - i * 220, self.defender_team))
             self.player = Plane(player_kind, self.defender_team, dx - 60, GROUND_Y - 6, is_player=True)
             self.planes.append(self.player)
-            # союзные истребители обороняющихся
+            # союзные истребители обороняющихся — за игроком, плотнее к краю ВПП
             for i in range(2):
-                self.planes.append(Plane("su25", 0, dx - 160 - i * 80, GROUND_Y - 6))
+                self.planes.append(Plane("su25", 0, dx - 320 - i * 220, GROUND_Y - 6))
             # вражеские бомбардировщики + истребители прикрытия
             self.spawn_wave_bombers()
             for i in range(2):
-                self.planes.append(Plane("su25", 1, WORLD_W - 700 - i * 90, GROUND_Y - 6))
+                self.planes.append(Plane("su25", 1, WORLD_W - 700 - i * 220, GROUND_Y - 6))
         for p in self.planes:
             p.throttle = 0.0
+
+    def _safe_spawn(self, kind, team, x, **kw):
+        """Спавн борта на ВПП: не ставим самолёты друг в друга
+        (иначе стартовые столкновения убивают весь строй на взлёте)."""
+        occupied = [q.x for q in self.planes if q.alive and abs(q.y - (GROUND_Y - 6)) < 40]
+        while any(abs(x - ox) < 170 for ox in occupied):
+            x += 190 if team == 0 else -190
+        pl = Plane(kind, team, clamp(x, 60, WORLD_W - 60), GROUND_Y - 6, **kw)
+        self.planes.append(pl)
+        return pl
 
     def spawn_wave_bombers(self):
         ex = self.airfield_x(self.attacker_team)
         for i in range(2):
-            b = Plane(random.choice(BOMBER_KINDS), self.attacker_team,
-                      ex - 200 - i * 120, GROUND_Y - 6)
-            self.planes.append(b)
+            self._safe_spawn(random.choice(BOMBER_KINDS), self.attacker_team,
+                             ex - 260 - i * 220)
 
     # ------------------------------------------------------------------
     def add_kill_log(self, text):
@@ -324,8 +334,9 @@ class World:
                 kinds = DOGFIGHT_KINDS if self.mode == "dm2" else \
                         (BOMBER_KINDS if team == self.attacker_team else DOGFIGHT_KINDS)
                 ax = self.airfield_x(team)
-                np_ = Plane(random.choice(kinds), team, ax + (-80 if team == 1 else 80), GROUND_Y - 6)
-                self.planes.append(np_)
+                # безопасный спавн на ВПП — без стартовых столкновений
+                self._safe_spawn(random.choice(kinds), team,
+                                 ax + (-80 if team == 1 else 80))
         self.planes = [p for p in self.planes if p.alive or p.dead_timer > 0]
 
         # ---- игрок погиб: респавн ----
@@ -346,11 +357,12 @@ class World:
         return 2
 
     def respawn_player(self):
-        ax = self.airfield_x(self.player.team if self.player else 0)
+        team = self.player.team if self.player else 0
         kind = self.player.kind if self.player else "su25"
-        self.player = Plane(kind, self.player.team if self.player else 0,
-                            ax + 40, GROUND_Y - 6, is_player=True)
-        self.planes.append(self.player)
+        ax = self.airfield_x(team)
+        # спавн в стороне от занятой части ВПП, чтобы не таранить ботов
+        self.player = self._safe_spawn(kind, team, ax + (140 if team == 0 else -140),
+                                       is_player=True)
         self.add_kill_log("Новый борт на ВПП — взлёт разрешён")
 
     # ---------------- фронт ----------------

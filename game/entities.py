@@ -364,13 +364,15 @@ class Plane:
         # --- земля ---
         if self.y >= GROUND_Y - 6:
             self.y = GROUND_Y - 6
-            if self.vy > 260 or abs(self.vx) > 320:
+            # жёсткая посадка: только при заметной вертикальной скорости
+            # (на ВПП допустим любой разгон — как у реальных самолётов)
+            if self.vy > 260 or (not self.on_ground and abs(self.vx) > 480):
                 self.crash(world)
                 return
             self.vy = min(self.vy, 0)
             if not self.on_ground:
-                if self.speed() > 120:
-                    self.crash(world)
+                if self.speed() > 300:
+                    self.crash(world)      # касание на слишком большой скорости
                     return
                 world.land_message(self)
             self.on_ground = True
